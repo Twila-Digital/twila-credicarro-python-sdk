@@ -1,5 +1,5 @@
 import json
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -137,8 +137,7 @@ def test_get_maps_the_company_seller(mock_router: respx.MockRouter, token_route:
         "Loja Exemplo",
         "11222333000181",
     )
-    assert seller.company.opening_date == date(2020, 1, 1)
-    assert seller.company.opening_date_raw == "2020-01-01"
+    assert seller.company.opening_date == "2020-01-01"
     assert [a.kind for a in details.get_pending_actions()] == [PendingActionKind.SEND_SELLER_COMPANY]
 
 
@@ -216,7 +215,7 @@ def _proposal(**participants: Any) -> ProposalDetails:
     [
         (
             {"store": _active(ProposalStep.SELLER_NOTIFICATION)},
-            [(ProposalParticipant.STORE, ProposalStep.SELLER_NOTIFICATION, PendingActionKind.SEND_SELLER)],
+            [(ProposalParticipant.STORE, ProposalStep.SELLER_NOTIFICATION, PendingActionKind.NOTIFY_SELLER)],
         ),
         (
             {"seller": _seller(ProposalStep.SELLER_ACCEPTANCE, ActionOwner.CUSTOMER)},
@@ -245,6 +244,8 @@ def _proposal(**participants: Any) -> ProposalDetails:
         ({"buyer": _active(ProposalStep.SELLER_NOTIFICATION)}, []),
         ({"store": _active(ProposalStep.SELLER_NOTIFICATION, ActionOwner.CREDICARRO)}, []),
         ({"seller": _seller(ProposalStep.SELLER_ACCEPTANCE, ActionOwner.CREDICARRO)}, []),
+        ({"seller": _seller(ProposalStep.SELLER_ACCEPTANCE, ActionOwner.INTEGRATOR)}, []),
+        ({"store": _active(ProposalStep.SELLER_ACCEPTANCE, ActionOwner.CUSTOMER)}, []),
         ({"seller": _seller(ProposalStep.COMPANY_DETAILS, ActionOwner.CUSTOMER)}, []),
     ],
 )

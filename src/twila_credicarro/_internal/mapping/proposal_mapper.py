@@ -238,15 +238,11 @@ def _seller_company(wire: Optional[dict[str, Any]]) -> Optional[SellerCompanyDet
     if wire is None:
         return None
 
-    opening_date_raw = opt_str(wire, "data_abertura")
-    opening_date = parse_iso_datetime(opening_date_raw)
-
     return SellerCompanyDetails(
         legal_name=opt_str(wire, "razao_social"),
         trade_name=opt_str(wire, "nome_fantasia"),
         cnpj=opt_str(wire, "cnpj"),
-        opening_date=opening_date.date() if opening_date is not None else None,
-        opening_date_raw=opening_date_raw,
+        opening_date=opt_str(wire, "data_abertura"),
     )
 
 

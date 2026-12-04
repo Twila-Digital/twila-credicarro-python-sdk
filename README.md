@@ -112,7 +112,7 @@ for acao in proposta.get_pending_actions():
     print(acao.participant, acao.kind, acao.document_types)
 ```
 
-`get_pending_actions()` olha a etapa ativa de cada participante (comprador, vendedor e loja) e devolve só o que depende do integrador (`ActionOwner.INTEGRATOR`; na etapa 13, também `ActionOwner.CUSTOMER`):
+`get_pending_actions()` olha a etapa ativa de cada participante (comprador, vendedor e loja) e devolve só o que depende do integrador (`ActionOwner.INTEGRATOR`; na etapa 13 do vendedor, `ActionOwner.CUSTOMER`):
 
 | Etapa | Participante | `PendingActionKind` | O que enviar |
 | --- | --- | --- | --- |
@@ -121,7 +121,7 @@ for acao in proposta.get_pending_actions():
 | 8 `DADOS_VEICULO` | qualquer | `SEND_VEHICLE_DETAILS` | `client.proposals.send_vehicle_details(...)` |
 | 5 `CONTA_RECEBIMENTO` | comprador | `SEND_DEPOSIT_ACCOUNT` | `client.proposals.send_deposit_account(...)` (refinanciamento) |
 | 5 `CONTA_RECEBIMENTO` | vendedor | `SEND_SELLER_DEPOSIT_ACCOUNT` | `client.proposals.send_seller_deposit_account(...)` (intermediação) |
-| 3 `NOTIFICACAO_VENDEDOR` | loja | `SEND_SELLER` | `request_seller_notification(...)` ou `send_seller(...)` (intermediação) |
+| 3 `NOTIFICACAO_VENDEDOR` | loja | `NOTIFY_SELLER` | `request_seller_notification(...)` ou `send_seller(...)` (intermediação) |
 | 13 `ACEITE_VENDEDOR` | vendedor | `SEND_SELLER_DECISION` | `send_seller_decision(...)`, só na notificação própria; na notificação pela Credicarro, aguarde o vendedor |
 | 14 `DADOS_EMPRESA` | vendedor | `SEND_SELLER_COMPANY` | `client.proposals.send_seller_company(...)` (vendedor lojista) |
 
@@ -187,7 +187,7 @@ if vendedor is not None:
     print(vendedor.person_type, vendedor.decision, vendedor.biometry_link, vendedor.company)
 ```
 
-`proposta.seller` é um `ProposalSellerState`: a estrutura do comprador mais `person_type`, `cnpj`, `decision` (`INFORMED`, `ACCEPTED` ou `REFUSED`), `decision_date`, `biometry_link` (repasse ao vendedor pessoa física na notificação própria) e `company`. Valores novos de `tipo_pessoa` e `decisao` chegam como `None`, com o texto original em `person_type_name` e `decision_name`. O webhook usa o mesmo `ProposalSellerState` e traz `ProposalEventReason.SELLER_ACCEPTED` e `SELLER_REFUSED`.
+`proposta.seller` é um `ProposalSellerState`: a estrutura do comprador mais `person_type`, `cnpj`, `decision` (`INFORMED`, `ACCEPTED` ou `REFUSED`), `decision_date`, `biometry_link` (repasse ao vendedor pessoa física na notificação própria) e `company` (`opening_date` vem como o texto da API). Valores novos de `tipo_pessoa` e `decisao` chegam como `None`, com o texto original em `person_type_name` e `decision_name`. O webhook usa o mesmo `ProposalSellerState` e traz `ProposalEventReason.SELLER_ACCEPTED` e `SELLER_REFUSED`.
 
 `send_seller` lança `ValueError` antes da chamada se o documento não combinar com o tipo de pessoa (pessoa física: só `cpf`; lojista: só `cnpj`), e `send_seller_decision` recusa `SellerDecision.INFORMED`. Nenhuma das rotas do vendedor usa `Idempotency-Key`; só `send_seller_deposit_account` (reenviar substitui a conta) é repetida automaticamente.
 

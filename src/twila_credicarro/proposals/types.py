@@ -267,7 +267,7 @@ class PendingActionKind(str, Enum):
     CORRECT_DOCUMENTS = "CorrectDocuments"
     SEND_VEHICLE_DETAILS = "SendVehicleDetails"
     SEND_DEPOSIT_ACCOUNT = "SendDepositAccount"
-    SEND_SELLER = "SendSeller"
+    NOTIFY_SELLER = "NotifySeller"
     SEND_SELLER_DECISION = "SendSellerDecision"
     SEND_SELLER_DEPOSIT_ACCOUNT = "SendSellerDepositAccount"
     SEND_SELLER_COMPANY = "SendSellerCompany"
@@ -600,8 +600,7 @@ class SellerCompanyDetails:
     legal_name: Optional[str] = None
     trade_name: Optional[str] = None
     cnpj: Optional[str] = None
-    opening_date: Optional[date] = None
-    opening_date_raw: Optional[str] = None
+    opening_date: Optional[str] = None
 
 
 @masked_repr(document=("document", "cnpj"), secret=("biometry_link",))
@@ -738,13 +737,13 @@ _PARTICIPANT_ACTIONS: dict[
     (ProposalParticipant.SELLER, ProposalStep.DEPOSIT_ACCOUNT): (PendingActionKind.SEND_SELLER_DEPOSIT_ACCOUNT, None),
     (ProposalParticipant.SELLER, ProposalStep.SELLER_ACCEPTANCE): (PendingActionKind.SEND_SELLER_DECISION, None),
     (ProposalParticipant.SELLER, ProposalStep.COMPANY_DETAILS): (PendingActionKind.SEND_SELLER_COMPANY, None),
-    (ProposalParticipant.STORE, ProposalStep.SELLER_NOTIFICATION): (PendingActionKind.SEND_SELLER, None),
+    (ProposalParticipant.STORE, ProposalStep.SELLER_NOTIFICATION): (PendingActionKind.NOTIFY_SELLER, None),
 }
 
 _INTEGRATOR_ONLY = frozenset({ActionOwner.INTEGRATOR})
 
 _ACTION_OWNERS: dict[ProposalStep, frozenset[ActionOwner]] = {
-    ProposalStep.SELLER_ACCEPTANCE: frozenset({ActionOwner.INTEGRATOR, ActionOwner.CUSTOMER}),
+    ProposalStep.SELLER_ACCEPTANCE: frozenset({ActionOwner.CUSTOMER}),
 }
 
 
