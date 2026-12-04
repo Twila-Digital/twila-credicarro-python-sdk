@@ -245,6 +245,7 @@ def _proposal(**participants: Any) -> ProposalDetails:
         ({"store": _active(ProposalStep.SELLER_NOTIFICATION, ActionOwner.CREDICARRO)}, []),
         ({"seller": _seller(ProposalStep.SELLER_ACCEPTANCE, ActionOwner.CREDICARRO)}, []),
         ({"seller": _seller(ProposalStep.SELLER_ACCEPTANCE, ActionOwner.INTEGRATOR)}, []),
+        ({"seller": _seller(ProposalStep.SELLER_ACCEPTANCE, ActionOwner.NONE)}, []),
         ({"store": _active(ProposalStep.SELLER_ACCEPTANCE, ActionOwner.CUSTOMER)}, []),
         ({"seller": _seller(ProposalStep.COMPANY_DETAILS, ActionOwner.CUSTOMER)}, []),
     ],
