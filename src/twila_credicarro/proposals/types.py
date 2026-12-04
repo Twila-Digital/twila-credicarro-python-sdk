@@ -2,7 +2,7 @@ import base64
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum, IntEnum
 from typing import BinaryIO, Optional, Protocol, Union
 
@@ -74,6 +74,8 @@ class ProposalStep(IntEnum):
     SIGNATURE = 10
     PAYMENT = 11
     PROPOSAL_COMPLETED = 12
+    SELLER_ACCEPTANCE = 13
+    COMPANY_DETAILS = 14
     UNKNOWN = -1
 
     @classmethod
@@ -218,6 +220,8 @@ class ProposalEventReason(IntEnum):
     STATUS_CHANGED = 1
     STEPS_CHANGED = 2
     DOCUMENTS_CHANGED = 3
+    SELLER_ACCEPTED = 4
+    SELLER_REFUSED = 5
     UNKNOWN = -1
 
     @classmethod
@@ -241,11 +245,32 @@ class DepositAccountType(str, Enum):
     PAYMENT = "PAGAMENTO"
 
 
+class SellerPersonType(str, Enum):
+    """`tipo_pessoa` do vendedor da intermediação: pessoa física ou lojista."""
+
+    INDIVIDUAL = "FISICA"
+    COMPANY = "JURIDICA"
+
+
+class SellerDecision(str, Enum):
+    """`decisao` do vendedor da intermediação. `INFORMED` só aparece na consulta."""
+
+    INFORMED = "INFORMADO"
+    ACCEPTED = "ACEITO"
+    REFUSED = "RECUSADO"
+
+
 class PendingActionKind(str, Enum):
+    """O que o integrador precisa enviar. `SEND_SELLER_DECISION` só vale na notificação própria do vendedor."""
+
     SEND_DOCUMENTS = "SendDocuments"
     CORRECT_DOCUMENTS = "CorrectDocuments"
     SEND_VEHICLE_DETAILS = "SendVehicleDetails"
     SEND_DEPOSIT_ACCOUNT = "SendDepositAccount"
+    SEND_SELLER = "SendSeller"
+    SEND_SELLER_DECISION = "SendSellerDecision"
+    SEND_SELLER_DEPOSIT_ACCOUNT = "SendSellerDepositAccount"
+    SEND_SELLER_COMPANY = "SendSellerCompany"
 
 
 _PROPOSAL_TYPE_NAMES = build_name_table(ProposalType)
@@ -281,6 +306,8 @@ _PROPOSAL_STEP_NAMES = build_name_table(
         "ASSINATURA": ProposalStep.SIGNATURE,
         "PAGAMENTO": ProposalStep.PAYMENT,
         "PROPOSTA_FINALIZADA": ProposalStep.PROPOSAL_COMPLETED,
+        "ACEITE_VENDEDOR": ProposalStep.SELLER_ACCEPTANCE,
+        "DADOS_EMPRESA": ProposalStep.COMPANY_DETAILS,
     },
 )
 
@@ -349,6 +376,8 @@ _EVENT_REASON_NAMES = build_name_table(
         "STATUS_ALTERADO": ProposalEventReason.STATUS_CHANGED,
         "ETAPAS_ALTERADAS": ProposalEventReason.STEPS_CHANGED,
         "DOCUMENTOS_ALTERADOS": ProposalEventReason.DOCUMENTS_CHANGED,
+        "VENDEDOR_ACEITOU": ProposalEventReason.SELLER_ACCEPTED,
+        "VENDEDOR_RECUSOU": ProposalEventReason.SELLER_REFUSED,
     },
 )
 
@@ -461,6 +490,56 @@ class DepositAccount:
     account_type: DepositAccountType
 
 
+@masked_repr(secret=("email", "mobile_phone"))
+@dataclass(frozen=True)
+class SellerNotificationRequest:
+    """Pedido de notificação do vendedor pela Credicarro, aceito na etapa `NOTIFICACAO_VENDEDOR` (3) da loja."""
+
+    person_type: SellerPersonType
+    email: str
+    mobile_phone: str
+
+
+@masked_repr(cpf=("cpf",), secret=("email", "mobile_phone"))
+@dataclass(frozen=True)
+class Seller:
+    """Vendedor da intermediação, informado na etapa `NOTIFICACAO_VENDEDOR` (3) da loja."""
+
+    person_type: SellerPersonType
+    name: str
+    email: str
+    mobile_phone: str
+    cpf: Optional[str] = None
+    cnpj: Optional[str] = None
+
+
+@masked_repr(document=("holder_document",), secret=("branch", "branch_digit", "account_number", "account_digit"))
+@dataclass(frozen=True)
+class SellerDepositAccount:
+    """Conta de recebimento do vendedor, na etapa `CONTA_RECEBIMENTO` (5) do vendedor. Enviar de novo substitui."""
+
+    holder_document: str
+    bank_code: str
+    branch: str
+    branch_digit: str
+    account_number: str
+    account_digit: str
+    account_type: DepositAccountType
+
+
+@masked_repr(secret=("email", "phone"))
+@dataclass(frozen=True)
+class SellerCompany:
+    """Dados da empresa do vendedor lojista, na etapa `DADOS_EMPRESA` (14) do vendedor."""
+
+    legal_name: str
+    trade_name: str
+    cnpj: str
+    email: str
+    phone: str
+    opening_date: date
+
+
 @dataclass(frozen=True)
 class ProposalDocumentUpload:
     participant: ProposalParticipant
@@ -515,6 +594,32 @@ class ProposalParticipantState:
 
 
 @dataclass(frozen=True)
+class SellerCompanyDetails:
+    """Empresa do vendedor lojista na consulta (`empresa`)."""
+
+    legal_name: Optional[str] = None
+    trade_name: Optional[str] = None
+    cnpj: Optional[str] = None
+    opening_date: Optional[date] = None
+    opening_date_raw: Optional[str] = None
+
+
+@masked_repr(document=("document", "cnpj"), secret=("biometry_link",))
+@dataclass(frozen=True)
+class ProposalSellerState(ProposalParticipantState):
+    """Estado do vendedor da intermediação: o do comprador mais tipo de pessoa, decisão e empresa."""
+
+    person_type: Optional[SellerPersonType] = None
+    person_type_name: Optional[str] = None
+    cnpj: Optional[str] = None
+    decision: Optional[SellerDecision] = None
+    decision_name: Optional[str] = None
+    decision_date: Optional[datetime] = None
+    biometry_link: Optional[str] = None
+    company: Optional[SellerCompanyDetails] = None
+
+
+@dataclass(frozen=True)
 class PendingAction:
     """Ação que o integrador precisa executar. `document_types` só vem em `SEND_DOCUMENTS` e `CORRECT_DOCUMENTS`."""
 
@@ -541,14 +646,16 @@ class ProposalDetails:
     refusal_reason: Optional[str] = None
     biometry_link: Optional[str] = None
     buyer: Optional[ProposalParticipantState] = None
-    seller: Optional[ProposalParticipantState] = None
+    seller: Optional[ProposalSellerState] = None
     store: Optional[ProposalParticipantState] = None
+    is_intermediation: Optional[bool] = None
 
     def get_pending_actions(self) -> list[PendingAction]:
-        """O que o integrador precisa fazer agora, participante a participante (`ActionOwner.INTEGRATOR`).
+        """O que o integrador precisa fazer agora, participante a participante.
 
         Etapa 6 => enviar os documentos `PENDING`; 7 => corrigir os `INVALID`; 8 => dados do veículo;
-        5 => conta de recebimento.
+        5 => conta de recebimento (do comprador ou do vendedor); 3 da loja => informar ou notificar o vendedor;
+        13 do vendedor => decisão do vendedor; 14 do vendedor => dados da empresa.
         """
         return get_pending_actions(self)
 
@@ -609,8 +716,8 @@ def _pending_action(
         return None
 
     active = state.active_step
-    action = _INTEGRATOR_ACTIONS.get(active.step)
-    if active.action_owner is not ActionOwner.INTEGRATOR or action is None:
+    action = _PARTICIPANT_ACTIONS.get((participant, active.step), _INTEGRATOR_ACTIONS.get(active.step))
+    if action is None or active.action_owner not in _ACTION_OWNERS.get(active.step, _INTEGRATOR_ONLY):
         return None
 
     kind, document_status = action
@@ -623,6 +730,21 @@ _INTEGRATOR_ACTIONS: dict[ProposalStep, tuple[PendingActionKind, Optional[Docume
     ProposalStep.DOCUMENT_CORRECTION: (PendingActionKind.CORRECT_DOCUMENTS, DocumentStatus.INVALID),
     ProposalStep.VEHICLE_DETAILS: (PendingActionKind.SEND_VEHICLE_DETAILS, None),
     ProposalStep.DEPOSIT_ACCOUNT: (PendingActionKind.SEND_DEPOSIT_ACCOUNT, None),
+}
+
+_PARTICIPANT_ACTIONS: dict[
+    tuple[ProposalParticipant, ProposalStep], tuple[PendingActionKind, Optional[DocumentStatus]]
+] = {
+    (ProposalParticipant.SELLER, ProposalStep.DEPOSIT_ACCOUNT): (PendingActionKind.SEND_SELLER_DEPOSIT_ACCOUNT, None),
+    (ProposalParticipant.SELLER, ProposalStep.SELLER_ACCEPTANCE): (PendingActionKind.SEND_SELLER_DECISION, None),
+    (ProposalParticipant.SELLER, ProposalStep.COMPANY_DETAILS): (PendingActionKind.SEND_SELLER_COMPANY, None),
+    (ProposalParticipant.STORE, ProposalStep.SELLER_NOTIFICATION): (PendingActionKind.SEND_SELLER, None),
+}
+
+_INTEGRATOR_ONLY = frozenset({ActionOwner.INTEGRATOR})
+
+_ACTION_OWNERS: dict[ProposalStep, frozenset[ActionOwner]] = {
+    ProposalStep.SELLER_ACCEPTANCE: frozenset({ActionOwner.INTEGRATOR, ActionOwner.CUSTOMER}),
 }
 
 

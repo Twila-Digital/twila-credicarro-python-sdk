@@ -9,6 +9,7 @@ from ..proposals.types import (
     PendingAction,
     ProposalEventReason,
     ProposalParticipantState,
+    ProposalSellerState,
     ProposalStatus,
     get_pending_actions,
 )
@@ -119,7 +120,7 @@ class ProposalWebhookEvent:
     refusal_reason: Optional[str] = None
     event_date: Optional[datetime] = None
     buyer: Optional[ProposalParticipantState] = None
-    seller: Optional[ProposalParticipantState] = None
+    seller: Optional[ProposalSellerState] = None
     store: Optional[ProposalParticipantState] = None
     is_detailed: bool = False
 

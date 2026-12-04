@@ -32,6 +32,12 @@ from twila_credicarro import (
     ProfessionalData,
     ProposalDocumentUpload,
     ProposalParticipant,
+    Seller,
+    SellerCompany,
+    SellerDecision,
+    SellerDepositAccount,
+    SellerNotificationRequest,
+    SellerPersonType,
     UpdateWebhookRequest,
     UpsertCustomerRequest,
     VehicleDetails,
@@ -78,6 +84,11 @@ SDK_OPERATIONS = {
     ("post", "/v2/proposal/{propostaId}/vehicle-detail"),
     ("post", "/v2/proposal/{propostaId}/deposit-account"),
     ("post", "/v2/proposal/{propostaId}/document"),
+    ("post", "/v2/proposal/{propostaId}/seller/notification"),
+    ("post", "/v2/proposal/{propostaId}/seller"),
+    ("post", "/v2/proposal/{propostaId}/seller/decision"),
+    ("post", "/v2/proposal/{propostaId}/seller/deposit-account"),
+    ("post", "/v2/proposal/{propostaId}/seller/company"),
 }
 
 QUERY_PARAMETERS = {
@@ -208,6 +219,58 @@ REQUESTS: list[tuple[str, str, dict[str, Any]]] = [
         for participant in ProposalParticipant
     ],
     ("post", "/v2/proposal/{propostaId}/document", proposal_mapper.document_upload_to_wire(_UPLOAD)),
+    *[
+        (
+            "post",
+            "/v2/proposal/{propostaId}/seller/notification",
+            proposal_mapper.seller_notification_to_wire(
+                SellerNotificationRequest(person_type, "vendedor@exemplo.com", "+55 (11) 99999-9999")
+            ),
+        )
+        for person_type in SellerPersonType
+    ],
+    (
+        "post",
+        "/v2/proposal/{propostaId}/seller",
+        proposal_mapper.seller_to_wire(
+            Seller(SellerPersonType.INDIVIDUAL, "Maria", "v@exemplo.com", "+55 (11) 99999-9999", cpf="98765432100")
+        ),
+    ),
+    (
+        "post",
+        "/v2/proposal/{propostaId}/seller",
+        proposal_mapper.seller_to_wire(
+            Seller(SellerPersonType.COMPANY, "Loja", "l@exemplo.com", "+55 (11) 99999-9999", cnpj="11222333000181")
+        ),
+    ),
+    *[
+        ("post", "/v2/proposal/{propostaId}/seller/decision", proposal_mapper.seller_decision_to_wire(decision))
+        for decision in (SellerDecision.ACCEPTED, SellerDecision.REFUSED)
+    ],
+    *[
+        (
+            "post",
+            "/v2/proposal/{propostaId}/seller/deposit-account",
+            proposal_mapper.seller_deposit_account_to_wire(
+                SellerDepositAccount("11222333000181", "001", "1234", "5", "123456", "7", account_type)
+            ),
+        )
+        for account_type in DepositAccountType
+    ],
+    (
+        "post",
+        "/v2/proposal/{propostaId}/seller/company",
+        proposal_mapper.seller_company_to_wire(
+            SellerCompany(
+                "Loja Exemplo LTDA",
+                "Loja Exemplo",
+                "11222333000181",
+                "c@exemplo.com",
+                "+55 (11) 99999-9999",
+                date(2020, 1, 1),
+            )
+        ),
+    ),
     *[
         (
             "post",
@@ -431,3 +494,28 @@ def test_enum_names_in_the_openapi_are_known_to_the_sdk(spec: dict[str, Any]) ->
     for enum_class, names in cases:
         for name in names:
             assert enum_class.from_wire_name(name) is not enum_class.UNKNOWN, f"{enum_class.__name__}: {name}"  # type: ignore[attr-defined]
+
+
+def test_seller_enums_match_the_openapi(spec: dict[str, Any]) -> None:
+    seller = spec["components"]["schemas"]["ProposalV2Seller"]["properties"]
+    decision = request_schema(spec, operations(spec)[("post", "/v2/proposal/{propostaId}/seller/decision")])
+
+    assert [item.value for item in SellerPersonType] == seller["tipo_pessoa"]["enum"]
+    assert [item.value for item in SellerDecision] == seller["decisao"]["enum"]
+    assert set(resolve(spec, decision)["properties"]["decisao"]["enum"]) < {item.value for item in SellerDecision}
+
+
+@pytest.mark.parametrize(
+    ("path", "status"),
+    [
+        ("/v2/proposal/{propostaId}/seller/notification", "202"),
+        ("/v2/proposal/{propostaId}/seller", "201"),
+        ("/v2/proposal/{propostaId}/seller/decision", "204"),
+        ("/v2/proposal/{propostaId}/seller/deposit-account", "204"),
+        ("/v2/proposal/{propostaId}/seller/company", "204"),
+    ],
+)
+def test_seller_routes_success_status(spec: dict[str, Any], path: str, status: str) -> None:
+    responses = operations(spec)[("post", path)]["responses"]
+
+    assert [code for code in responses if code.startswith("2")] == [status]
