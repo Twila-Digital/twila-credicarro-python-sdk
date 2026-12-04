@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any, Optional, Union
 
 from .._internal.datetime_parsing import parse_iso_datetime
-from .._internal.mapping.proposal_mapper import participant_to_public
+from .._internal.mapping.proposal_mapper import participant_to_public, seller_to_public
 from .._internal.mapping.wire import opt_dict, opt_int, opt_str
 from ..errors.webhook_signature_error import CredicarroWebhookSignatureError
 from ..proposals.types import ProposalEventReason, ProposalStatus
@@ -91,7 +91,7 @@ def parse_webhook_payload(raw_body: RawBody) -> ProposalWebhookEvent:
         refusal_reason=opt_str(wire, "motivo_recusa"),
         event_date=parse_iso_datetime(wire.get("data_evento")),
         buyer=participant_to_public(opt_dict(wire, "comprador"), "cpf"),
-        seller=participant_to_public(opt_dict(wire, "vendedor"), "cpf"),
+        seller=seller_to_public(opt_dict(wire, "vendedor")),
         store=participant_to_public(opt_dict(wire, "loja"), "cnpj", with_biometry=False),
         is_detailed=any(key in wire for key in _DETAILED_KEYS),
     )

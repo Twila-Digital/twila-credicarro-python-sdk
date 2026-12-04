@@ -13,7 +13,7 @@ _AUTOMATIC_KEY_PATTERN = re.compile(
 
 _MANDATORY_KEY_PATTERN = re.compile(r"^v2/proposal/[^/]+/document$")
 
-_REPLACEMENT_POST_PATTERN = re.compile(r"^v2/proposal/[^/]+/(?:vehicle-detail|deposit-account)$")
+_REPLACEMENT_POST_PATTERN = re.compile(r"^v2/proposal/[^/]+/(?:vehicle-detail|deposit-account|seller/deposit-account)$")
 
 _WITHOUT_CPF_SIMULATION_PATHS = frozenset(
     {

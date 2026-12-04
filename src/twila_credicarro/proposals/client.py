@@ -10,6 +10,11 @@ from .._internal.mapping.proposal_mapper import (
     proposal_details_to_public,
     proposal_id_to_public,
     proposal_summary_to_public,
+    seller_company_to_wire,
+    seller_decision_to_wire,
+    seller_deposit_account_to_wire,
+    seller_notification_to_wire,
+    seller_to_wire,
     vehicle_details_to_wire,
 )
 from .._internal.mapping.wire import as_dict
@@ -21,6 +26,11 @@ from .types import (
     ProposalDetails,
     ProposalDocumentUpload,
     ProposalSummary,
+    Seller,
+    SellerCompany,
+    SellerDecision,
+    SellerDepositAccount,
+    SellerNotificationRequest,
     VehicleDetails,
 )
 
@@ -60,6 +70,45 @@ class ProposalsClient:
         """Envia a conta de recebimento de um refinanciamento (`204`). Enviar de novo substitui a conta."""
         response = self._executor.post(
             f"v2/proposal/{path_segment(proposal_id)}/deposit-account", deposit_account_to_wire(account)
+        )
+        ApiRequestExecutor.ensure_success(response)
+
+    def request_seller_notification(self, proposal_id: Identifier, request: SellerNotificationRequest) -> None:
+        """Pede à Credicarro que convide o vendedor da intermediação (`202`), na etapa `NOTIFICACAO_VENDEDOR` da loja.
+
+        Só na notificação pela Credicarro. Sem repetição automática: um segundo pedido é recusado com `422`.
+        """
+        response = self._executor.post(
+            f"v2/proposal/{path_segment(proposal_id)}/seller/notification", seller_notification_to_wire(request)
+        )
+        ApiRequestExecutor.ensure_success(response)
+
+    def send_seller(self, proposal_id: Identifier, seller: Seller) -> None:
+        """Informa o vendedor da intermediação (`201`), na etapa `NOTIFICACAO_VENDEDOR` da loja.
+
+        Sem repetição automática. O vendedor pessoa física precisa estar cadastrado antes (`client.customers.upsert`).
+        """
+        response = self._executor.post(f"v2/proposal/{path_segment(proposal_id)}/seller", seller_to_wire(seller))
+        ApiRequestExecutor.ensure_success(response)
+
+    def send_seller_decision(self, proposal_id: Identifier, decision: SellerDecision) -> None:
+        """Registra o aceite ou a recusa do vendedor (`204`), na etapa `ACEITE_VENDEDOR`. Só na notificação própria."""
+        response = self._executor.post(
+            f"v2/proposal/{path_segment(proposal_id)}/seller/decision", seller_decision_to_wire(decision)
+        )
+        ApiRequestExecutor.ensure_success(response)
+
+    def send_seller_deposit_account(self, proposal_id: Identifier, account: SellerDepositAccount) -> None:
+        """Envia a conta de recebimento do vendedor (`204`). Enviar de novo substitui a conta."""
+        response = self._executor.post(
+            f"v2/proposal/{path_segment(proposal_id)}/seller/deposit-account", seller_deposit_account_to_wire(account)
+        )
+        ApiRequestExecutor.ensure_success(response)
+
+    def send_seller_company(self, proposal_id: Identifier, company: SellerCompany) -> None:
+        """Envia os dados da empresa do vendedor lojista (`204`), na etapa `DADOS_EMPRESA`. Sem repetição automática."""
+        response = self._executor.post(
+            f"v2/proposal/{path_segment(proposal_id)}/seller/company", seller_company_to_wire(company)
         )
         ApiRequestExecutor.ensure_success(response)
 

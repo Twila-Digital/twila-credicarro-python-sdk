@@ -1,4 +1,6 @@
-from typing import Any, Optional
+from datetime import date
+from enum import Enum
+from typing import Any, Optional, TypeVar
 
 from ...proposals.types import (
     ActionOwner,
@@ -13,15 +15,25 @@ from ...proposals.types import (
     ProposalDocument,
     ProposalDocumentUpload,
     ProposalParticipantState,
+    ProposalSellerState,
     ProposalStatus,
     ProposalStep,
     ProposalSummary,
     ProposalType,
+    Seller,
+    SellerCompany,
+    SellerCompanyDetails,
+    SellerDecision,
+    SellerDepositAccount,
+    SellerNotificationRequest,
+    SellerPersonType,
     StepSituation,
     VehicleDetails,
 )
 from ..datetime_parsing import parse_iso_datetime
-from .wire import as_dict, opt_dict, opt_int, opt_list, opt_str, req_str
+from .wire import as_dict, opt_bool, opt_dict, opt_int, opt_list, opt_str, req_str
+
+E = TypeVar("E", bound=Enum)
 
 
 def create_proposal_request_to_wire(request: CreateProposalRequest) -> dict[str, Any]:
@@ -46,6 +58,69 @@ def deposit_account_to_wire(account: DepositAccount) -> dict[str, Any]:
         "conta": account.account_number,
         "digitoConta": account.account_digit,
         "tipoConta": account.account_type.value,
+    }
+
+
+def seller_notification_to_wire(request: SellerNotificationRequest) -> dict[str, Any]:
+    return {
+        "tipo_pessoa": SellerPersonType(request.person_type).value,
+        "email": request.email,
+        "celular": request.mobile_phone,
+    }
+
+
+def seller_to_wire(seller: Seller) -> dict[str, Any]:
+    person_type = SellerPersonType(seller.person_type)
+    if person_type is SellerPersonType.INDIVIDUAL and (not seller.cpf or seller.cnpj):
+        raise ValueError("O vendedor pessoa física (INDIVIDUAL) exige cpf e não aceita cnpj.")
+    if person_type is SellerPersonType.COMPANY and (not seller.cnpj or seller.cpf):
+        raise ValueError("O vendedor lojista (COMPANY) exige cnpj e não aceita cpf.")
+
+    wire: dict[str, Any] = {
+        "tipo_pessoa": person_type.value,
+        "nome": seller.name,
+        "email": seller.email,
+        "celular": seller.mobile_phone,
+    }
+    if seller.cpf:
+        wire["cpf"] = seller.cpf
+    if seller.cnpj:
+        wire["cnpj"] = seller.cnpj
+    return wire
+
+
+def seller_decision_to_wire(decision: SellerDecision) -> dict[str, Any]:
+    resolved = SellerDecision(decision)
+    if resolved is SellerDecision.INFORMED:
+        raise ValueError("A decisão do vendedor deve ser ACCEPTED ou REFUSED.")
+
+    return {"decisao": resolved.value}
+
+
+def seller_deposit_account_to_wire(account: SellerDepositAccount) -> dict[str, Any]:
+    return {
+        "documentoTitular": account.holder_document,
+        "codigoBanco": account.bank_code,
+        "agencia": account.branch,
+        "digitoAgencia": account.branch_digit,
+        "conta": account.account_number,
+        "digitoConta": account.account_digit,
+        "tipoConta": account.account_type.value,
+    }
+
+
+def seller_company_to_wire(company: SellerCompany) -> dict[str, Any]:
+    opening_date = company.opening_date
+    if not isinstance(opening_date, date):
+        raise ValueError("opening_date deve ser um date (data de abertura da empresa).")
+
+    return {
+        "razao_social": company.legal_name,
+        "nome_fantasia": company.trade_name,
+        "cnpj": company.cnpj,
+        "email": company.email,
+        "telefone": company.phone,
+        "data_abertura": date(opening_date.year, opening_date.month, opening_date.day).isoformat(),
     }
 
 
@@ -83,8 +158,9 @@ def proposal_details_to_public(wire: dict[str, Any]) -> ProposalDetails:
         refusal_reason=opt_str(wire, "motivo_recusa"),
         biometry_link=opt_str(wire, "link_biometria"),
         buyer=participant_to_public(opt_dict(wire, "comprador"), "cpf"),
-        seller=participant_to_public(opt_dict(wire, "vendedor"), "cpf"),
+        seller=seller_to_public(opt_dict(wire, "vendedor")),
         store=participant_to_public(opt_dict(wire, "loja"), "cnpj", with_biometry=False),
+        is_intermediation=opt_bool(wire, "intermediacao"),
     )
 
 
@@ -128,6 +204,50 @@ def participant_to_public(
         completed_steps=[_completed_step(item) for item in _dicts(wire, "etapas_concluidas")],
         documents=[_document(item) for item in _dicts(wire, "documentos")],
     )
+
+
+def seller_to_public(wire: Optional[dict[str, Any]]) -> Optional[ProposalSellerState]:
+    participant = participant_to_public(wire, "cpf")
+    if wire is None or participant is None:
+        return None
+
+    cnpj = opt_str(wire, "cnpj")
+    person_type_name = opt_str(wire, "tipo_pessoa")
+    decision_name = opt_str(wire, "decisao")
+
+    return ProposalSellerState(
+        document=participant.document or cnpj,
+        biometry=participant.biometry,
+        biometry_raw=participant.biometry_raw,
+        biometry_name=participant.biometry_name,
+        active_step=participant.active_step,
+        completed_steps=participant.completed_steps,
+        documents=participant.documents,
+        person_type=_enum_or_none(SellerPersonType, person_type_name),
+        person_type_name=person_type_name,
+        cnpj=cnpj,
+        decision=_enum_or_none(SellerDecision, decision_name),
+        decision_name=decision_name,
+        decision_date=parse_iso_datetime(wire.get("data_decisao")),
+        biometry_link=opt_str(wire, "link_biometria"),
+        company=_seller_company(opt_dict(wire, "empresa")),
+    )
+
+
+def _seller_company(wire: Optional[dict[str, Any]]) -> Optional[SellerCompanyDetails]:
+    if wire is None:
+        return None
+
+    return SellerCompanyDetails(
+        legal_name=opt_str(wire, "razao_social"),
+        trade_name=opt_str(wire, "nome_fantasia"),
+        cnpj=opt_str(wire, "cnpj"),
+        opening_date=opt_str(wire, "data_abertura"),
+    )
+
+
+def _enum_or_none(enum_class: type[E], name: Optional[str]) -> Optional[E]:
+    return next((member for member in enum_class if member.value == name), None)
 
 
 def _dicts(wire: dict[str, Any], key: str) -> list[dict[str, Any]]:

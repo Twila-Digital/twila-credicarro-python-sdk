@@ -72,6 +72,8 @@ def main() -> None:
         proposta = client.proposals.get(proposal_id)
 
         print(f"Proposta {proposta.number}: {proposta.status.name}")
+        if proposta.is_intermediation and proposta.seller is not None:
+            print(f"  vendedor: {proposta.seller.person_type_name} decisão {proposta.seller.decision_name}")
         for acao in proposta.get_pending_actions():
             print(f"  - {acao.participant.value}: {acao.kind.value} {[tipo.name for tipo in acao.document_types]}")
 

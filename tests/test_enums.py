@@ -46,6 +46,8 @@ CONTRACT: dict[Any, dict[str, int]] = {
         "SIGNATURE": 10,
         "PAYMENT": 11,
         "PROPOSAL_COMPLETED": 12,
+        "SELLER_ACCEPTANCE": 13,
+        "COMPANY_DETAILS": 14,
     },
     StepSituation: {
         "AWAITING_SUBMISSION": 1,
@@ -147,6 +149,8 @@ def test_resolve_prefers_the_numeric_code_and_falls_back_to_the_name() -> None:
 def test_step_situation_owner_biometry_document_names() -> None:
     assert ProposalStep.from_wire_name("ENVIO_DOCUMENTOS") is ProposalStep.DOCUMENT_SUBMISSION
     assert ProposalStep.from_wire_name("PROPOSTA_FINALIZADA") is ProposalStep.PROPOSAL_COMPLETED
+    assert ProposalStep.from_wire_name("ACEITE_VENDEDOR") is ProposalStep.SELLER_ACCEPTANCE
+    assert ProposalStep.from_wire_name("DADOS_EMPRESA") is ProposalStep.COMPANY_DETAILS
     assert StepSituation.from_wire_name("PENDENTE_CORRECAO") is StepSituation.PENDING_CORRECTION
     assert ActionOwner.from_wire_name("INTEGRADOR") is ActionOwner.INTEGRATOR
     assert ActionOwner.from_wire_name("NENHUM") is ActionOwner.NONE
@@ -161,6 +165,8 @@ def test_event_reason_names() -> None:
     assert ProposalEventReason.from_wire_name("STATUS_ALTERADO") is ProposalEventReason.STATUS_CHANGED
     assert ProposalEventReason.from_wire_name("ETAPAS_ALTERADAS") is ProposalEventReason.STEPS_CHANGED
     assert ProposalEventReason.from_wire_name("DOCUMENTOS_ALTERADOS") is ProposalEventReason.DOCUMENTS_CHANGED
+    assert ProposalEventReason.from_wire_name("VENDEDOR_ACEITOU") is ProposalEventReason.SELLER_ACCEPTED
+    assert ProposalEventReason.from_wire_name("VENDEDOR_RECUSOU") is ProposalEventReason.SELLER_REFUSED
     assert ProposalEventReason.from_wire_name("NOVO_MOTIVO") is ProposalEventReason.UNKNOWN
 
 
