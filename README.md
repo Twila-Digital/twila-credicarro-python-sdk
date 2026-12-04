@@ -112,14 +112,84 @@ for acao in proposta.get_pending_actions():
     print(acao.participant, acao.kind, acao.document_types)
 ```
 
-`get_pending_actions()` olha a etapa ativa de cada participante (comprador, vendedor e loja) e devolve só o que depende do integrador (`ActionOwner.INTEGRATOR`):
+`get_pending_actions()` olha a etapa ativa de cada participante (comprador, vendedor e loja) e devolve só o que depende do integrador (`ActionOwner.INTEGRATOR`; na etapa 13, também `ActionOwner.CUSTOMER`):
 
-| Etapa | `PendingActionKind` | O que enviar |
-| --- | --- | --- |
-| 6 `ENVIO_DOCUMENTOS` | `SEND_DOCUMENTS` | documentos com status `PENDING` (`document_types`) |
-| 7 `CORRECAO_DOCUMENTOS` | `CORRECT_DOCUMENTS` | documentos com status `INVALID` (`document_types`) |
-| 8 `DADOS_VEICULO` | `SEND_VEHICLE_DETAILS` | `client.proposals.send_vehicle_details(...)` |
-| 5 `CONTA_RECEBIMENTO` | `SEND_DEPOSIT_ACCOUNT` | `client.proposals.send_deposit_account(...)` (refinanciamento) |
+| Etapa | Participante | `PendingActionKind` | O que enviar |
+| --- | --- | --- | --- |
+| 6 `ENVIO_DOCUMENTOS` | qualquer | `SEND_DOCUMENTS` | documentos com status `PENDING` (`document_types`) |
+| 7 `CORRECAO_DOCUMENTOS` | qualquer | `CORRECT_DOCUMENTS` | documentos com status `INVALID` (`document_types`) |
+| 8 `DADOS_VEICULO` | qualquer | `SEND_VEHICLE_DETAILS` | `client.proposals.send_vehicle_details(...)` |
+| 5 `CONTA_RECEBIMENTO` | comprador | `SEND_DEPOSIT_ACCOUNT` | `client.proposals.send_deposit_account(...)` (refinanciamento) |
+| 5 `CONTA_RECEBIMENTO` | vendedor | `SEND_SELLER_DEPOSIT_ACCOUNT` | `client.proposals.send_seller_deposit_account(...)` (intermediação) |
+| 3 `NOTIFICACAO_VENDEDOR` | loja | `SEND_SELLER` | `request_seller_notification(...)` ou `send_seller(...)` (intermediação) |
+| 13 `ACEITE_VENDEDOR` | vendedor | `SEND_SELLER_DECISION` | `send_seller_decision(...)`, só na notificação própria; na notificação pela Credicarro, aguarde o vendedor |
+| 14 `DADOS_EMPRESA` | vendedor | `SEND_SELLER_COMPANY` | `client.proposals.send_seller_company(...)` (vendedor lojista) |
+
+### Intermediação
+
+Na intermediação (`proposta.is_intermediation`), quem vende o veículo é um terceiro: uma pessoa física ou um lojista. Com a proposta aprovada, a loja fica em `NOTIFICACAO_VENDEDOR` (3) e o integrador avisa o vendedor. O modo de notificação é configurado pela Credicarro para a sua organização:
+
+- **Notificação pela Credicarro:** use `request_seller_notification` **ou** `send_seller` (não as duas); o vendedor decide pelo convite.
+- **Notificação própria:** use `send_seller` e depois registre a decisão com `send_seller_decision`.
+
+```python
+from datetime import date
+
+from twila_credicarro import (
+    DepositAccountType,
+    Seller,
+    SellerCompany,
+    SellerDecision,
+    SellerDepositAccount,
+    SellerNotificationRequest,
+    SellerPersonType,
+)
+
+# Notificação pela Credicarro (202): a Credicarro convida o vendedor.
+client.proposals.request_seller_notification(
+    proposal_id,
+    SellerNotificationRequest(SellerPersonType.INDIVIDUAL, "vendedor@exemplo.com", "+55 (11) 99999-9999"),
+)
+
+# Notificação própria: informe o vendedor (201) e registre a decisão (204).
+client.proposals.send_seller(
+    proposal_id,
+    Seller(
+        person_type=SellerPersonType.INDIVIDUAL,
+        name="Maria da Silva",
+        email="vendedor@exemplo.com",
+        mobile_phone="+55 (11) 99999-9999",
+        cpf="98765432100",  # lojista: person_type=SellerPersonType.COMPANY e cnpj=...
+    ),
+)
+client.proposals.send_seller_decision(proposal_id, SellerDecision.ACCEPTED)
+
+# Etapas do vendedor: conta de recebimento (no CPF da pessoa física ou no CNPJ do lojista), documentos com
+# participant=ProposalParticipant.SELLER, dados do veículo e, no lojista, os dados da empresa.
+client.proposals.send_seller_deposit_account(
+    proposal_id,
+    SellerDepositAccount("98765432100", "001", "1234", "5", "123456", "7", DepositAccountType.CHECKING),
+)
+client.proposals.send_seller_company(
+    proposal_id,
+    SellerCompany(
+        legal_name="Loja Exemplo LTDA",
+        trade_name="Loja Exemplo",
+        cnpj="11222333000181",
+        email="contato@exemplo.com",
+        phone="+55 (11) 99999-9999",
+        opening_date=date(2020, 1, 1),
+    ),
+)
+
+vendedor = client.proposals.get(proposal_id).seller
+if vendedor is not None:
+    print(vendedor.person_type, vendedor.decision, vendedor.biometry_link, vendedor.company)
+```
+
+`proposta.seller` é um `ProposalSellerState`: a estrutura do comprador mais `person_type`, `cnpj`, `decision` (`INFORMED`, `ACCEPTED` ou `REFUSED`), `decision_date`, `biometry_link` (repasse ao vendedor pessoa física na notificação própria) e `company`. Valores novos de `tipo_pessoa` e `decisao` chegam como `None`, com o texto original em `person_type_name` e `decision_name`. O webhook usa o mesmo `ProposalSellerState` e traz `ProposalEventReason.SELLER_ACCEPTED` e `SELLER_REFUSED`.
+
+`send_seller` lança `ValueError` antes da chamada se o documento não combinar com o tipo de pessoa (pessoa física: só `cpf`; lojista: só `cnpj`), e `send_seller_decision` recusa `SellerDecision.INFORMED`. Nenhuma das rotas do vendedor usa `Idempotency-Key`; só `send_seller_deposit_account` (reenviar substitui a conta) é repetida automaticamente.
 
 ### Enviando documentos
 
@@ -145,7 +215,7 @@ client.proposals.upload_document(
 | --- | --- |
 | `client.customers` | `upsert`, `create`, `upsert_address`, `upsert_professional_data` |
 | `client.simulations` | `get_financing_range`, `get_refinancing_range`, `create_financing`, `create_refinancing`, `get`, `list` |
-| `client.proposals` | `create`, `get`, `list`, `send_vehicle_details`, `send_deposit_account`, `upload_document` |
+| `client.proposals` | `create`, `get`, `list`, `send_vehicle_details`, `send_deposit_account`, `upload_document`, `request_seller_notification`, `send_seller`, `send_seller_decision`, `send_seller_deposit_account`, `send_seller_company` |
 | `client.webhooks` | `create`, `list`, `update`, `delete` |
 | `client.v1.simulations` | `get_financing_range`, `get_refinancing_range`, `create_financing`, `create_refinancing` (sem `cnpjLoja`) |
 | `client.v1.proposals` | `create`, `get` (retorna `ProposalSummary`) |
@@ -156,7 +226,7 @@ Todas as rotas públicas do `openapi.yaml` (v1 e v2) têm um método. Prefira a 
 
 - **`Idempotency-Key` automática** (um UUID por chamada lógica, **o mesmo em todas as tentativas**): `customers.create`, `upsert_address`, `upsert_professional_data`, as simulações (v1 e v2), `proposals.create` (v1 e v2) e `upload_document`.
 - **`customers.upsert` nunca recebe chave automática.** Com chave, a rota só cria (CPF existente → `409 Cpf.CpfAlreadyAdded`); sem chave, faz upsert. Por isso, sem `idempotency_key` explícita a chamada **não é repetida** em caso de falha; com ela, passa a ser repetida com a mesma chave.
-- **Repetições seguras:** `GET`, a geração do token, `POST` com `Idempotency-Key`, `send_vehicle_details` e `send_deposit_account` (reenviar substitui), `PUT`/`DELETE` de webhook. `webhooks.create` **nunca** é repetido.
+- **Repetições seguras:** `GET`, a geração do token, `POST` com `Idempotency-Key`, `send_vehicle_details`, `send_deposit_account` e `send_seller_deposit_account` (reenviar substitui), `PUT`/`DELETE` de webhook. `webhooks.create`, `request_seller_notification`, `send_seller`, `send_seller_decision` e `send_seller_company` **nunca** são repetidos.
 - **Status repetidos:** `408`, `429` (respeitando `Retry-After` em segundos ou data HTTP; valor inválido, ≤ 0 ou não finito é ignorado, e o máximo considerado é 24 h), `500` (padrão `retry_on_500=True`, porque a documentação manda repetir `500` com a mesma chave), `502`, `503`, `504`, falha de rede e timeout da tentativa. Nenhum outro `4xx` é repetido.
 - Se o `Retry-After` for maior que o orçamento restante, o SDK **não espera**: lança logo o `CredicarroRateLimitError` com `retry_after_ms`. Toda espera é limitada ao orçamento restante.
 - Redirecionamentos (`3xx`) não são seguidos, na API e no token: viram `CredicarroApiError`.
